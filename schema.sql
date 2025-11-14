@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS events (
   ingested_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_events_site_date ON events(site_id, (date_trunc('day', timestamp)));
+
 
 CREATE TABLE IF NOT EXISTS daily_stats (
   site_id TEXT NOT NULL,

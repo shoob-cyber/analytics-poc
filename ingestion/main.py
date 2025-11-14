@@ -7,6 +7,11 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 import redis
+from urllib.parse import urlparse, urlunparse
+
+import logging
+
+logging.basicConfig(level=logging.INFO)
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 STREAM_KEY = os.getenv("STREAM_KEY", "events_stream")
@@ -37,7 +42,39 @@ async def post_event(ev: Event, request: Request):
     payload = {k: (v if v is not None else "") for k, v in payload.items()}
     # XADD
     try:
-        r.xadd(STREAM_KEY, payload)
+        xid = r.xadd(STREAM_KEY, payload)
+        logging.info(f"Pushed event to stream %s id=%s", STREAM_KEY, xid)
     except Exception as e:
+        logging.exception("failed to push to queue")
         raise HTTPException(status_code=500, detail=f"failed to push to queue: {e}")
-    return {"status": "accepted"}
+    return {"status": "accepted", "id": str(xid)}
+
+
+@app.get("/health")
+def health():
+    """Lightweight health endpoint that reports Redis connectivity and masked REDIS_URL.
+    This is for local debugging only and intentionally masks sensitive parts of the URL.
+    """
+    # ping Redis
+    try:
+        ping = bool(r.ping())
+        ping_err = None
+    except Exception as e:
+        ping = False
+        ping_err = str(e)
+
+    # mask REDIS_URL to avoid leaking credentials
+    try:
+        parsed = urlparse(REDIS_URL)
+        netloc = parsed.hostname or ""
+        if parsed.port:
+            netloc += f":{parsed.port}"
+        masked = urlunparse((parsed.scheme, netloc, parsed.path or "", "", "", ""))
+    except Exception:
+        masked = "<invalid-url>"
+
+    resp = {"redis_url": masked, "redis_ping": ping}
+    if ping_err:
+        resp["redis_error"] = ping_err
+    return resp
+    
